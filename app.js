@@ -27,6 +27,8 @@
   const DEVICE_ID_KEY = 'lumeyra_device_id_v1';
   const ACTIVE_CODE_KEY = 'lumeyra_active_code_v1';
   const ADMIN_SESSION_KEY = 'lumeyra_admin_session_v1';
+  const RECEIPTS_KEY = 'lumeyra_receipts_v1';
+  const ADMIN_LOCAL_CODES_KEY = 'lumeyra_admin_local_codes_v1';
 
   const POLL_MS = 60;
   const OBSERVER_SWEEP_MS = 200;
@@ -120,6 +122,39 @@
     return `${hours}j ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}d`;
   }
 
+  function getSavedReceipt(code) {
+    try {
+      const map = JSON.parse(localStorage.getItem(RECEIPTS_KEY) || '{}');
+      return map[String(code || '').trim().toUpperCase()] || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function saveReceipt(code, receipt) {
+    if (!code || !receipt) return;
+    try {
+      const map = JSON.parse(localStorage.getItem(RECEIPTS_KEY) || '{}');
+      map[String(code).trim().toUpperCase()] = receipt;
+      localStorage.setItem(RECEIPTS_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function getAdminLocalCodes() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(ADMIN_LOCAL_CODES_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveAdminLocalCodes(arr) {
+    try {
+      localStorage.setItem(ADMIN_LOCAL_CODES_KEY, JSON.stringify(arr));
+    } catch (_) {}
+  }
+
   function hasValidAccess() {
     if (state.role === 'admin' && state.adminToken) return true;
     return Boolean(state.role === 'renter' && state.license && getRemainingMs() > 0);
@@ -177,7 +212,11 @@
         const res = await fetch('/api/license/status', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: state.license.code, deviceId: state.deviceId }),
+          body: JSON.stringify({
+            code: state.license.code,
+            deviceId: state.deviceId,
+            receipt: getSavedReceipt(state.license.code),
+          }),
         });
         const data = await res.json();
         if (!res.ok || !data.active) {
@@ -236,12 +275,24 @@
 
   async function fetchAdminLicenses() {
     const data = await apiAdmin('/api/admin/licenses');
-    state.adminLicenses = data.licenses || [];
+    state.adminMode = data.mode || 'file';
+    state.adminLicenses =
+      state.adminMode === 'stateless' ? getAdminLocalCodes() : data.licenses || [];
     state.adminServerOffsetMs = (data.serverNow || Date.now()) - Date.now();
     renderAdminTable();
   }
 
   async function runAdminAction(code, action) {
+    if (state.adminMode === 'stateless') {
+      const arr = getAdminLocalCodes();
+      const idx = arr.findIndex((i) => i.code === code);
+      if (idx !== -1 && action === 'delete') {
+        arr.splice(idx, 1);
+        saveAdminLocalCodes(arr);
+      }
+      await fetchAdminLicenses();
+      return;
+    }
     await apiAdmin('/api/admin/licenses/action', {
       method: 'POST',
       body: JSON.stringify({ code, action }),
@@ -378,10 +429,15 @@
     if (!isSilentRestore) errEl.textContent = '';
 
     try {
+      const upper = clean.toUpperCase();
       const res = await fetch('/api/license/activate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: clean, deviceId: state.deviceId }),
+        body: JSON.stringify({
+          code: clean,
+          deviceId: state.deviceId,
+          receipt: getSavedReceipt(upper),
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -397,6 +453,10 @@
       if (data.role === 'admin') {
         enterAdminMode(data.adminToken);
         return true;
+      }
+
+      if (data.receipt) {
+        saveReceipt(data.code, data.receipt);
       }
 
       state.role = 'renter';
@@ -1116,6 +1176,10 @@
           }),
         });
         const codes = data.created.map((c) => c.code).join(', ');
+        if (data.mode === 'stateless') {
+          const existingLocal = getAdminLocalCodes();
+          saveAdminLocalCodes([...data.created, ...existingLocal]);
+        }
         resEl.textContent = `Kode berhasil dibuat (${state.adminSelectedDays} Hari): ${codes}`;
         document.getElementById('adminCodeNote').value = '';
         await fetchAdminLicenses();
