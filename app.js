@@ -771,7 +771,7 @@
     const name = file.name.toLowerCase();
 
     if (/\.jpe?g$/.test(name)) {
-      const tailLen = Math.min(16, file.size);
+      const tailLen = Math.min(256, file.size);
       const buf = new Uint8Array(await file.slice(file.size - tailLen).arrayBuffer());
       for (let i = buf.length - 2; i >= 0; i--) {
         if (buf[i] === 0xff && buf[i + 1] === 0xd9) return true;
@@ -920,10 +920,22 @@
         const alreadySynced = !state.outDir || state.syncedFiles.has(entry.name);
         if (alreadyPreviewed && alreadySynced) continue;
 
-        const file = await entry.getFile();
-        if (file.size === 0) continue;
+        let file;
+        let completeByHeader = false;
+        try {
+          file = await entry.getFile();
+          if (file.size === 0) continue;
+          completeByHeader = await isFileCompleteInstant(file);
+        } catch (_) {
+          // Transient Windows OS lock while camera/Explorer writes file; retry on next tick
+          state.pendingFiles.set(entry.name, {
+            size: -1,
+            lastModified: 0,
+            retries: 0,
+          });
+          continue;
+        }
 
-        const completeByHeader = await isFileCompleteInstant(file);
         if (!completeByHeader) {
           const prev = state.pendingFiles.get(entry.name);
           if (!prev || prev.size !== file.size || prev.lastModified !== file.lastModified) {
@@ -988,7 +1000,12 @@
 
   async function runRealtimeLoop(token) {
     while (state.isRunning && token === state.runToken) {
-      const batchSize = await processIncomingFolder(token);
+      let batchSize = 0;
+      try {
+        batchSize = await processIncomingFolder(token);
+      } catch (err) {
+        setActivity(`Menunggu akses folder: ${err && err.message ? err.message : 'coba ulang'}`, true);
+      }
       if (!state.isRunning || token !== state.runToken) break;
       if (batchSize > 0) continue;
       const delay =
@@ -1284,6 +1301,13 @@
       a.href = canvas.toDataURL('image/jpeg', 0.92);
       a.click();
     };
+
+    window.addEventListener('focus', () => {
+      if (state.isRunning) wakeLoop();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state.isRunning) wakeLoop();
+    });
   }
 
   // Init
