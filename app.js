@@ -49,10 +49,15 @@
     outDir: null,
     previewedFiles: new Set(),
     syncedFiles: new Set(),
+    uploadingFiles: new Set(),
+    failedUploadFiles: new Set(),
+    existingOutputNames: new Set(),
     inFlightFiles: new Set(),
     pendingFiles: new Map(),
     failedFiles: new Set(),
+    totalIncomingEligible: 0,
     isScanning: false,
+    isStarting: false,
     isRunning: false,
     runToken: 0,
     loopTimer: null,
@@ -61,7 +66,7 @@
     observerActive: false,
     customFrameImg: null,
     currentPhotoImg: null,
-    currentPhotoName: 'HASIL_FRAME',
+    currentPhotoName: 'HASIL_FRAME.jpg',
     currentPhotoId: null,
     history: [],
     processed: 0,
@@ -508,6 +513,7 @@
       pill.classList.remove('live');
       st.textContent = 'Siaga';
     }
+    updateDriveProgressUI();
   }
 
   function getImageDimensions(img) {
@@ -705,6 +711,73 @@
     });
   }
 
+  function getThumbStatusInfo(fileName) {
+    if (state.uploadingFiles.has(fileName)) {
+      return { text: 'Mengirim...', cls: 'sending' };
+    }
+    if (state.syncedFiles.has(fileName)) {
+      return { text: '✓ Drive', cls: 'done' };
+    }
+    if (state.failedUploadFiles.has(fileName)) {
+      return { text: '! Gagal', cls: 'fail' };
+    }
+    return { text: state.outDir ? 'Menunggu' : 'Preview', cls: '' };
+  }
+
+  function updateThumbStatus(fileName) {
+    const container = document.getElementById('thumbsContainer');
+    container.querySelectorAll('.thumb').forEach((el) => {
+      if (el.dataset.file !== fileName) return;
+      const badge = el.querySelector('.thumb-status');
+      if (!badge) return;
+      const info = getThumbStatusInfo(fileName);
+      badge.textContent = info.text;
+      badge.className = 'thumb-status' + (info.cls ? ` ${info.cls}` : '');
+    });
+  }
+
+  function updateDriveProgressUI(detailMsg = null) {
+    const stateEl = document.getElementById('driveUploadStateText');
+    const countEl = document.getElementById('driveUploadCount');
+    const fillEl = document.getElementById('driveProgressFill');
+    const detailEl = document.getElementById('driveUploadDetail');
+
+    const total = Math.max(state.totalIncomingEligible, state.syncedFiles.size);
+    const synced = state.syncedFiles.size;
+    const uploading = state.uploadingFiles.size;
+
+    if (!state.outDir) {
+      stateEl.textContent = 'Menunggu folder Drive';
+      countEl.textContent = `0 / ${total}`;
+      fillEl.style.width = '0%';
+      fillEl.classList.remove('done');
+      if (detailMsg !== null) detailEl.textContent = detailMsg;
+      return;
+    }
+
+    const pct = total > 0 ? Math.min(100, Math.round((synced / total) * 100)) : 0;
+    countEl.textContent = `${synced} / ${total}`;
+    fillEl.style.width = `${pct}%`;
+
+    if (uploading > 0) {
+      stateEl.textContent = `Mengirim ke Drive (${uploading})...`;
+      fillEl.classList.remove('done');
+    } else if (total > 0 && synced >= total) {
+      stateEl.textContent = 'Semua tersimpan ke Drive';
+      fillEl.classList.add('done');
+    } else if (synced > 0) {
+      stateEl.textContent = `Sinkronisasi Drive (${pct}%)`;
+      fillEl.classList.remove('done');
+    } else {
+      stateEl.textContent = state.isRunning ? 'Menunggu foto masuk...' : 'Siap kirim ke Drive';
+      fillEl.classList.remove('done');
+    }
+
+    if (detailMsg !== null) {
+      detailEl.textContent = detailMsg;
+    }
+  }
+
   function addHistoryItem(file, origImg, label, baseName) {
     const container = document.getElementById('thumbsContainer');
     const empty = container.querySelector('.empty-strip');
@@ -713,6 +786,7 @@
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const origUrl = URL.createObjectURL(file);
     const thumbUrl = makeThumbUrl(origImg);
+    const statusInfo = getThumbStatusInfo(label);
 
     const item = { id, label, baseName, origUrl, thumbUrl };
     state.currentPhotoId = id;
@@ -721,12 +795,13 @@
     const div = document.createElement('div');
     div.className = 'thumb active';
     div.dataset.id = id;
+    div.dataset.file = label;
     div.title = label;
-    div.innerHTML = `<img src="${thumbUrl}" alt="${label}" />`;
+    div.innerHTML = `<img src="${thumbUrl}" alt="${label}" /><span class="thumb-status ${statusInfo.cls}">${statusInfo.text}</span>`;
     div.onclick = () => {
       const img = new Image();
       img.onload = () => {
-        state.currentPhotoName = item.baseName;
+        state.currentPhotoName = item.label;
         state.currentPhotoId = item.id;
         setCurrentPhoto(img);
         updateActiveThumbClass();
@@ -753,7 +828,15 @@
   async function saveCanvasToOutput(targetCanvas, filename) {
     if (!state.outDir) return false;
     try {
-      const blob = await new Promise((res) => targetCanvas.toBlob(res, 'image/jpeg', 0.92));
+      const lower = filename.toLowerCase();
+      const mime = lower.endsWith('.png')
+        ? 'image/png'
+        : lower.endsWith('.webp')
+          ? 'image/webp'
+          : 'image/jpeg';
+      const blob = await new Promise((res) =>
+        targetCanvas.toBlob(res, mime, mime === 'image/png' ? undefined : 0.92)
+      );
       if (!blob) return false;
       const fh = await state.outDir.getFileHandle(filename, { create: true });
       const writable = await fh.createWritable();
@@ -846,11 +929,29 @@
       renderToCanvas(workerCanvas, img);
 
       let saved = false;
-      state.seqCounter++;
-      const outName = `FRAME_${Date.now()}_${state.seqCounter}_${baseName}.jpg`;
-      if (state.outDir && !state.syncedFiles.has(entry.name)) {
+      const outName = entry.name;
+      if (
+        state.outDir &&
+        !state.syncedFiles.has(entry.name) &&
+        !state.existingOutputNames.has(outName)
+      ) {
+        state.uploadingFiles.add(entry.name);
+        state.failedUploadFiles.delete(entry.name);
+        updateThumbStatus(entry.name);
+        updateDriveProgressUI(`Mengirim ${outName} ke Google Drive...`);
+
         saved = await saveCanvasToOutput(workerCanvas, outName);
-        if (saved) state.syncedFiles.add(entry.name);
+        state.uploadingFiles.delete(entry.name);
+        if (saved) {
+          state.syncedFiles.add(entry.name);
+          state.existingOutputNames.add(outName);
+        } else {
+          state.failedUploadFiles.add(entry.name);
+        }
+        updateThumbStatus(entry.name);
+      } else if (state.outDir && state.existingOutputNames.has(outName)) {
+        state.syncedFiles.add(entry.name);
+        updateThumbStatus(entry.name);
       }
 
       if (!alreadyPreviewed) {
@@ -860,14 +961,20 @@
         addHistoryItem(file, img, entry.name, baseName);
       }
 
-      state.currentPhotoName = baseName;
+      state.currentPhotoName = entry.name;
       setCurrentPhoto(img);
 
       const ms = Math.max(1, Math.round(performance.now() - t0));
       if (saved) {
         setActivity(`Terkirim (${ms} ms) -> Google Drive: ${outName}`);
+        updateDriveProgressUI(`✓ Tersimpan ${outName} (${ms} ms)`);
+      } else if (state.outDir && state.failedUploadFiles.has(entry.name)) {
+        updateDriveProgressUI(`! Gagal menyimpan ${outName}`);
+      } else if (state.outDir && state.syncedFiles.has(entry.name)) {
+        updateDriveProgressUI(`✓ Sudah ada di Drive: ${outName}`);
       } else {
         setActivity(`Preview (${ms} ms): ${entry.name}`);
+        updateDriveProgressUI(`Preview siap (pilih Folder Google Drive untuk kirim)`);
       }
     } catch (_) {
       const prev = state.pendingFiles.get(entry.name);
@@ -888,15 +995,35 @@
     }
   }
 
+  function isValidIncomingImageName(name) {
+    if (!/\.(jpe?g|png|webp)$/i.test(name)) return false;
+    if (/^[.~]/.test(name) || /\.tmp/i.test(name)) return false;
+    return true;
+  }
+
+  async function refreshExistingOutputNames() {
+    state.existingOutputNames.clear();
+    if (!state.outDir) return;
+    try {
+      for await (const entry of state.outDir.values()) {
+        if (entry.kind === 'file') {
+          state.existingOutputNames.add(entry.name);
+        }
+      }
+    } catch (_) {}
+  }
+
   async function countIncomingFilesOnly() {
     if (!state.inDir) return;
     let count = 0;
     for await (const entry of state.inDir.values()) {
-      if (entry.kind === 'file' && /\.(jpe?g|png|webp)$/i.test(entry.name)) {
+      if (entry.kind === 'file' && isValidIncomingImageName(entry.name)) {
         count++;
       }
     }
+    state.totalIncomingEligible = count;
     document.getElementById('inCount').textContent = `${count} file`;
+    updateDriveProgressUI();
   }
 
   async function processIncomingFolder(token) {
@@ -910,14 +1037,18 @@
       for await (const entry of state.inDir.values()) {
         if (!state.isRunning || token !== state.runToken) break;
         if (entry.kind !== 'file') continue;
-        if (!/\.(jpe?g|png|webp)$/i.test(entry.name)) continue;
+        if (!isValidIncomingImageName(entry.name)) continue;
         count++;
 
         if (state.failedFiles.has(entry.name)) continue;
         if (state.inFlightFiles.has(entry.name)) continue;
 
+        const expectedOutName = entry.name;
         const alreadyPreviewed = state.previewedFiles.has(entry.name);
-        const alreadySynced = !state.outDir || state.syncedFiles.has(entry.name);
+        const alreadySynced =
+          !state.outDir ||
+          state.syncedFiles.has(entry.name) ||
+          state.existingOutputNames.has(expectedOutName);
         if (alreadyPreviewed && alreadySynced) continue;
 
         let file;
@@ -952,7 +1083,9 @@
         readyBatch.push({ entry, file, alreadyPreviewed });
       }
 
+      state.totalIncomingEligible = count;
       document.getElementById('inCount').textContent = `${count} file`;
+      updateDriveProgressUI();
 
       if (readyBatch.length > 0 && state.isRunning && token === state.runToken) {
         processedCount = readyBatch.length;
@@ -1058,30 +1191,37 @@
       alert('Pilih dulu Folder dari PC (Langkah 1).');
       return;
     }
-    if (state.isRunning) return;
+    if (state.isRunning || state.isStarting) return;
+    state.isStarting = true;
 
-    if (state.outDir && typeof state.outDir.requestPermission === 'function') {
-      const perm = await state.outDir.queryPermission({ mode: 'readwrite' });
-      if (perm !== 'granted') {
-        const req = await state.outDir.requestPermission({ mode: 'readwrite' });
-        if (req !== 'granted') {
-          alert('Izin tulis ke Folder Google Drive diperlukan.');
-          return;
+    try {
+      if (state.outDir && typeof state.outDir.requestPermission === 'function') {
+        const perm = await state.outDir.queryPermission({ mode: 'readwrite' });
+        if (perm !== 'granted') {
+          const req = await state.outDir.requestPermission({ mode: 'readwrite' });
+          if (req !== 'granted') {
+            alert('Izin tulis ke Folder Google Drive diperlukan.');
+            return;
+          }
         }
       }
-    }
 
-    state.runToken++;
-    const token = state.runToken;
-    state.isRunning = true;
-    await startObserverIfSupported();
-    updateStatusUI();
-    setActivity(
-      state.outDir
-        ? `Berjalan otomatis: ${state.inDir.name} -> Google Drive (${state.outDir.name})`
-        : `Preview otomatis aktif: ${state.inDir.name}`
-    );
-    runRealtimeLoop(token);
+      await refreshExistingOutputNames();
+
+      state.runToken++;
+      const token = state.runToken;
+      state.isRunning = true;
+      await startObserverIfSupported();
+      updateStatusUI();
+      setActivity(
+        state.outDir
+          ? `Berjalan otomatis: ${state.inDir.name} -> Google Drive (${state.outDir.name})`
+          : `Preview otomatis aktif: ${state.inDir.name}`
+      );
+      runRealtimeLoop(token);
+    } finally {
+      state.isStarting = false;
+    }
   }
 
   function stopMonitoring() {
@@ -1211,9 +1351,20 @@
         return;
       }
       try {
-        state.inDir = await window.showDirectoryPicker({ mode: 'read' });
+        const pickedIn = await window.showDirectoryPicker({ mode: 'read' });
+        if (
+          state.outDir &&
+          typeof pickedIn.isSameEntry === 'function' &&
+          (await pickedIn.isSameEntry(state.outDir))
+        ) {
+          alert('Folder PC tidak boleh sama dengan Folder Google Drive agar foto asli tidak tertimpa.');
+          return;
+        }
+        state.inDir = pickedIn;
         state.previewedFiles.clear();
         state.syncedFiles.clear();
+        state.uploadingFiles.clear();
+        state.failedUploadFiles.clear();
         state.inFlightFiles.clear();
         state.pendingFiles.clear();
         state.failedFiles.clear();
@@ -1273,12 +1424,25 @@
         return;
       }
       try {
-        state.outDir = await window.showDirectoryPicker({ mode: 'readwrite' });
+        const pickedOut = await window.showDirectoryPicker({ mode: 'readwrite' });
+        if (
+          state.inDir &&
+          typeof state.inDir.isSameEntry === 'function' &&
+          (await state.inDir.isSameEntry(pickedOut))
+        ) {
+          alert('Folder Google Drive tidak boleh sama dengan Folder PC agar foto asli tidak tertimpa.');
+          return;
+        }
+        state.outDir = pickedOut;
         state.syncedFiles.clear();
+        state.uploadingFiles.clear();
+        state.failedUploadFiles.clear();
+        await refreshExistingOutputNames();
         document.getElementById('outStatusBadge').textContent = 'Siap';
         document.getElementById('outPath').textContent = `Drive: ${state.outDir.name}`;
         document.getElementById('btnPickOut').classList.add('ready');
         updateStatusUI();
+        updateDriveProgressUI(`Folder Drive siap: ${state.outDir.name}`);
         if (state.isRunning) {
           wakeLoop();
         } else {
@@ -1297,7 +1461,7 @@
 
     document.getElementById('btnDownloadPreview').onclick = () => {
       const a = document.createElement('a');
-      a.download = `FRAME_${state.currentPhotoName}_${Date.now()}.jpg`;
+      a.download = state.currentPhotoName || 'HASIL_FRAME.jpg';
       a.href = canvas.toDataURL('image/jpeg', 0.92);
       a.click();
     };
