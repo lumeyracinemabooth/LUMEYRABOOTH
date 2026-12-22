@@ -24,20 +24,25 @@
     </svg>
   `;
 
-  const POLL_MS = 200;
-  const OBSERVER_SWEEP_MS = 1000;
+  const POLL_MS = 60;
+  const OBSERVER_SWEEP_MS = 200;
+  const PENDING_RETRY_MS = 25;
+  const WORKER_CONCURRENCY = 4;
+  const MAX_HISTORY = 24;
 
   const state = {
     inDir: null,
     outDir: null,
     previewedFiles: new Set(),
     syncedFiles: new Set(),
+    inFlightFiles: new Set(),
     pendingFiles: new Map(),
     failedFiles: new Set(),
     isScanning: false,
-    rescanQueued: false,
     isRunning: false,
+    runToken: 0,
     loopTimer: null,
+    wakeResolve: null,
     fsObserver: null,
     observerActive: false,
     customFrameImg: null,
@@ -46,10 +51,13 @@
     currentPhotoId: null,
     history: [],
     processed: 0,
+    seqCounter: 0,
   };
 
   const canvas = document.getElementById('previewCanvas');
-  const exportCanvas = document.createElement('canvas');
+  const exportCanvasPool = Array.from({ length: WORKER_CONCURRENCY }, () =>
+    document.createElement('canvas')
+  );
 
   function setActivity(msg, isError = false) {
     const el = document.getElementById('activityMsg');
@@ -66,10 +74,7 @@
       btn.classList.add('running');
       btn.textContent = 'Berhenti';
       pill.classList.add('live');
-      const modeLabel = state.observerActive ? 'Observer' : 'Cepat';
-      st.textContent = state.outDir
-        ? `Aktif -> Drive (${modeLabel})`
-        : `Preview Aktif (${modeLabel})`;
+      st.textContent = state.outDir ? 'Aktif -> Drive' : 'Preview Aktif';
     } else {
       btn.classList.remove('running');
       btn.textContent = 'Jalankan Otomatis';
@@ -248,69 +253,74 @@
     renderToCanvas(canvas, state.currentPhotoImg);
   }
 
+  function setCurrentPhoto(newImg) {
+    const prev = state.currentPhotoImg;
+    state.currentPhotoImg = newImg;
+    renderPreview();
+    if (prev && prev !== newImg && typeof prev.close === 'function') {
+      prev.close();
+    }
+  }
+
   function makeThumbUrl(photoImg) {
     const { w: iw, h: ih } = getImageDimensions(photoImg);
     const thumbCanvas = document.createElement('canvas');
-    thumbCanvas.width = 240;
-    thumbCanvas.height = Math.round((ih / iw) * 240) || 160;
+    thumbCanvas.width = 180;
+    thumbCanvas.height = Math.round((ih / iw) * 180) || 120;
     thumbCanvas.getContext('2d').drawImage(photoImg, 0, 0, thumbCanvas.width, thumbCanvas.height);
-    return thumbCanvas.toDataURL('image/jpeg', 0.78);
+    return thumbCanvas.toDataURL('image/jpeg', 0.72);
   }
 
-  function renderHistoryStrip() {
+  function updateActiveThumbClass() {
     const container = document.getElementById('thumbsContainer');
-    if (state.history.length === 0) {
-      container.innerHTML =
-        '<div class="empty-strip">Belum ada foto yang diproses. Pilih folder PC, upload frame, dan pilih folder Google Drive untuk langsung berjalan otomatis.</div>';
-      document.getElementById('stripInfo').textContent = 'Menunggu foto pertama';
-      return;
-    }
-
-    container.innerHTML = '';
-    for (const item of state.history) {
-      const div = document.createElement('div');
-      div.className = 'thumb' + (item.id === state.currentPhotoId ? ' active' : '');
-      div.title = item.label;
-      div.innerHTML = `<img src="${item.thumbUrl}" alt="${item.label}" />`;
-      div.onclick = () => {
-        const img = new Image();
-        img.onload = () => {
-          state.currentPhotoImg = img;
-          state.currentPhotoName = item.baseName;
-          state.currentPhotoId = item.id;
-          renderPreview();
-          renderHistoryStrip();
-          setActivity(`Menampilkan ${item.label}`);
-        };
-        img.src = item.origDataUrl;
-      };
-      container.appendChild(div);
-    }
-    document.getElementById('stripInfo').textContent = `${state.history.length} foto tersimpan`;
+    container.querySelectorAll('.thumb').forEach((el) => {
+      el.classList.toggle('active', el.dataset.id === state.currentPhotoId);
+    });
   }
 
-  function addHistoryItem(origImg, label, baseName) {
-    const { w: iw, h: ih } = getImageDimensions(origImg);
-    const origCanvas = document.createElement('canvas');
-    const maxDim = 1800;
-    const scale = Math.min(1, maxDim / Math.max(iw, ih));
-    origCanvas.width = Math.round(iw * scale);
-    origCanvas.height = Math.round(ih * scale);
-    origCanvas.getContext('2d').drawImage(origImg, 0, 0, origCanvas.width, origCanvas.height);
+  function addHistoryItem(file, origImg, label, baseName) {
+    const container = document.getElementById('thumbsContainer');
+    const empty = container.querySelector('.empty-strip');
+    if (empty) empty.remove();
 
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const origUrl = URL.createObjectURL(file);
+    const thumbUrl = makeThumbUrl(origImg);
+
+    const item = { id, label, baseName, origUrl, thumbUrl };
     state.currentPhotoId = id;
-    state.history.unshift({
-      id,
-      label,
-      baseName,
-      origDataUrl: origCanvas.toDataURL('image/jpeg', 0.92),
-      thumbUrl: makeThumbUrl(origImg),
-    });
-    if (state.history.length > 24) {
-      state.history.pop();
+    state.history.unshift(item);
+
+    const div = document.createElement('div');
+    div.className = 'thumb active';
+    div.dataset.id = id;
+    div.title = label;
+    div.innerHTML = `<img src="${thumbUrl}" alt="${label}" />`;
+    div.onclick = () => {
+      const img = new Image();
+      img.onload = () => {
+        state.currentPhotoName = item.baseName;
+        state.currentPhotoId = item.id;
+        setCurrentPhoto(img);
+        updateActiveThumbClass();
+        setActivity(`Menampilkan ${item.label}`);
+      };
+      img.src = item.origUrl;
+    };
+    container.prepend(div);
+
+    while (state.history.length > MAX_HISTORY) {
+      const removed = state.history.pop();
+      if (removed && removed.origUrl) {
+        URL.revokeObjectURL(removed.origUrl);
+      }
+      if (container.lastElementChild) {
+        container.lastElementChild.remove();
+      }
     }
-    renderHistoryStrip();
+
+    updateActiveThumbClass();
+    document.getElementById('stripInfo').textContent = `${state.history.length} foto tersimpan`;
   }
 
   async function saveCanvasToOutput(targetCanvas, filename) {
@@ -390,51 +400,95 @@
     }
   }
 
-  async function processSinglePhoto(img, fileName, baseName, alreadyPreviewed) {
+  async function processTask(task, workerCanvas, token) {
+    if (!state.isRunning || token !== state.runToken) {
+      state.inFlightFiles.delete(task.entry.name);
+      return;
+    }
+    const { entry, file, alreadyPreviewed } = task;
     const t0 = performance.now();
-    state.currentPhotoImg = img;
-    state.currentPhotoName = baseName;
+    try {
+      const img = await decodeFileFast(file);
+      state.pendingFiles.delete(entry.name);
+      if (!state.isRunning || token !== state.runToken) {
+        if (typeof img.close === 'function') img.close();
+        return;
+      }
 
-    renderToCanvas(exportCanvas, img);
-    let saved = false;
-    const outName = `FRAME_${Date.now()}_${baseName}.jpg`;
-    if (state.outDir && !state.syncedFiles.has(fileName)) {
-      saved = await saveCanvasToOutput(exportCanvas, outName);
-      if (saved) state.syncedFiles.add(fileName);
-    }
+      const baseName = entry.name.replace(/\.[^.]+$/, '');
+      renderToCanvas(workerCanvas, img);
 
-    renderPreview();
+      let saved = false;
+      state.seqCounter++;
+      const outName = `FRAME_${Date.now()}_${state.seqCounter}_${baseName}.jpg`;
+      if (state.outDir && !state.syncedFiles.has(entry.name)) {
+        saved = await saveCanvasToOutput(workerCanvas, outName);
+        if (saved) state.syncedFiles.add(entry.name);
+      }
 
-    if (!alreadyPreviewed) {
-      state.previewedFiles.add(fileName);
-      state.processed++;
-      document.getElementById('processedCount').textContent = `${state.processed} diproses`;
-      addHistoryItem(img, fileName, baseName);
-    }
+      if (!alreadyPreviewed) {
+        state.previewedFiles.add(entry.name);
+        state.processed++;
+        document.getElementById('processedCount').textContent = `${state.processed} diproses`;
+        addHistoryItem(file, img, entry.name, baseName);
+      }
 
-    const ms = Math.max(1, Math.round(performance.now() - t0));
-    if (saved) {
-      setActivity(`Terkirim (${ms} ms) -> Google Drive: ${outName}`);
-    } else {
-      setActivity(`Preview (${ms} ms): ${fileName}`);
+      state.currentPhotoName = baseName;
+      setCurrentPhoto(img);
+
+      const ms = Math.max(1, Math.round(performance.now() - t0));
+      if (saved) {
+        setActivity(`Terkirim (${ms} ms) -> Google Drive: ${outName}`);
+      } else {
+        setActivity(`Preview (${ms} ms): ${entry.name}`);
+      }
+    } catch (_) {
+      const prev = state.pendingFiles.get(entry.name);
+      const retries = (prev ? prev.retries : 0) + 1;
+      if (retries >= 5) {
+        state.failedFiles.add(entry.name);
+        state.pendingFiles.delete(entry.name);
+        setActivity(`Lewati file tidak terbaca: ${entry.name}`, true);
+      } else {
+        state.pendingFiles.set(entry.name, {
+          size: file.size,
+          lastModified: file.lastModified,
+          retries,
+        });
+      }
+    } finally {
+      state.inFlightFiles.delete(entry.name);
     }
   }
 
-  async function processIncomingFolder() {
+  async function countIncomingFilesOnly() {
     if (!state.inDir) return;
-    if (state.isScanning) {
-      state.rescanQueued = true;
-      return;
+    let count = 0;
+    for await (const entry of state.inDir.values()) {
+      if (entry.kind === 'file' && /\.(jpe?g|png|webp)$/i.test(entry.name)) {
+        count++;
+      }
     }
+    document.getElementById('inCount').textContent = `${count} file`;
+  }
+
+  async function processIncomingFolder(token) {
+    if (!state.inDir || !state.isRunning || token !== state.runToken) return 0;
     state.isScanning = true;
+    let processedCount = 0;
     try {
       let count = 0;
+      const readyBatch = [];
+
       for await (const entry of state.inDir.values()) {
+        if (!state.isRunning || token !== state.runToken) break;
         if (entry.kind !== 'file') continue;
         if (!/\.(jpe?g|png|webp)$/i.test(entry.name)) continue;
         count++;
 
         if (state.failedFiles.has(entry.name)) continue;
+        if (state.inFlightFiles.has(entry.name)) continue;
+
         const alreadyPreviewed = state.previewedFiles.has(entry.name);
         const alreadySynced = !state.outDir || state.syncedFiles.has(entry.name);
         if (alreadyPreviewed && alreadySynced) continue;
@@ -455,51 +509,69 @@
           }
         }
 
-        try {
-          const img = await decodeFileFast(file);
-          state.pendingFiles.delete(entry.name);
-          const baseName = entry.name.replace(/\.[^.]+$/, '');
-          await processSinglePhoto(img, entry.name, baseName, alreadyPreviewed);
-          if (typeof img.close === 'function' && state.currentPhotoImg !== img) {
-            img.close();
-          }
-        } catch (_) {
-          const prev = state.pendingFiles.get(entry.name);
-          const retries = (prev ? prev.retries : 0) + 1;
-          if (retries >= 5) {
-            state.failedFiles.add(entry.name);
-            state.pendingFiles.delete(entry.name);
-            setActivity(`Lewati file tidak terbaca: ${entry.name}`, true);
-          } else {
-            state.pendingFiles.set(entry.name, {
-              size: file.size,
-              lastModified: file.lastModified,
-              retries,
-            });
-          }
-        }
+        state.inFlightFiles.add(entry.name);
+        readyBatch.push({ entry, file, alreadyPreviewed });
       }
+
       document.getElementById('inCount').textContent = `${count} file`;
+
+      if (readyBatch.length > 0 && state.isRunning && token === state.runToken) {
+        processedCount = readyBatch.length;
+        let idx = 0;
+        const workerCount = Math.min(WORKER_CONCURRENCY, readyBatch.length);
+        const workers = Array.from({ length: workerCount }, async (_, wIdx) => {
+          const wCanvas = exportCanvasPool[wIdx];
+          while (idx < readyBatch.length && state.isRunning && token === state.runToken) {
+            const task = readyBatch[idx++];
+            await processTask(task, wCanvas, token);
+          }
+        });
+        await Promise.all(workers);
+      }
     } finally {
       state.isScanning = false;
-      if (state.rescanQueued && state.isRunning) {
-        state.rescanQueued = false;
-        setTimeout(() => {
-          if (state.isRunning) processIncomingFolder();
-        }, 0);
-      }
+    }
+    return processedCount;
+  }
+
+  function wakeLoop() {
+    if (state.loopTimer) {
+      clearTimeout(state.loopTimer);
+      state.loopTimer = null;
+    }
+    if (state.wakeResolve) {
+      const resolve = state.wakeResolve;
+      state.wakeResolve = null;
+      resolve();
     }
   }
 
-  function scheduleNextTick() {
-    if (!state.isRunning) return;
-    if (state.loopTimer) clearTimeout(state.loopTimer);
-    const delay = state.observerActive ? OBSERVER_SWEEP_MS : POLL_MS;
-    state.loopTimer = setTimeout(async () => {
-      if (!state.isRunning) return;
-      await processIncomingFolder();
-      scheduleNextTick();
-    }, delay);
+  function waitNextCycle(ms) {
+    return new Promise((resolve) => {
+      state.wakeResolve = resolve;
+      state.loopTimer = setTimeout(() => {
+        state.loopTimer = null;
+        if (state.wakeResolve === resolve) {
+          state.wakeResolve = null;
+          resolve();
+        }
+      }, ms);
+    });
+  }
+
+  async function runRealtimeLoop(token) {
+    while (state.isRunning && token === state.runToken) {
+      const batchSize = await processIncomingFolder(token);
+      if (!state.isRunning || token !== state.runToken) break;
+      if (batchSize > 0) continue;
+      const delay =
+        state.pendingFiles.size > 0
+          ? PENDING_RETRY_MS
+          : state.observerActive
+            ? OBSERVER_SWEEP_MS
+            : POLL_MS;
+      await waitNextCycle(delay);
+    }
   }
 
   async function startObserverIfSupported() {
@@ -511,7 +583,7 @@
     }
     try {
       state.fsObserver = new window.FileSystemObserver(() => {
-        if (state.isRunning) processIncomingFolder();
+        if (state.isRunning) wakeLoop();
       });
       await state.fsObserver.observe(state.inDir);
       state.observerActive = true;
@@ -538,10 +610,21 @@
       alert('Pilih dulu Folder dari PC (Langkah 1).');
       return;
     }
-    if (state.isRunning) {
-      await processIncomingFolder();
-      return;
+    if (state.isRunning) return;
+
+    if (state.outDir && typeof state.outDir.requestPermission === 'function') {
+      const perm = await state.outDir.queryPermission({ mode: 'readwrite' });
+      if (perm !== 'granted') {
+        const req = await state.outDir.requestPermission({ mode: 'readwrite' });
+        if (req !== 'granted') {
+          alert('Izin tulis ke Folder Google Drive diperlukan.');
+          return;
+        }
+      }
     }
+
+    state.runToken++;
+    const token = state.runToken;
     state.isRunning = true;
     await startObserverIfSupported();
     updateStatusUI();
@@ -550,20 +633,16 @@
         ? `Berjalan otomatis: ${state.inDir.name} -> Google Drive (${state.outDir.name})`
         : `Preview otomatis aktif: ${state.inDir.name}`
     );
-    await processIncomingFolder();
-    scheduleNextTick();
+    runRealtimeLoop(token);
   }
 
   function stopMonitoring() {
     state.isRunning = false;
-    state.rescanQueued = false;
-    if (state.loopTimer) {
-      clearTimeout(state.loopTimer);
-      state.loopTimer = null;
-    }
+    state.runToken++;
+    wakeLoop();
     stopObserver();
     updateStatusUI();
-    setActivity('Pemantauan dihentikan.');
+    setActivity('Dihentikan. Klik Jalankan Otomatis untuk mulai lagi.');
   }
 
   function bindEvents() {
@@ -576,11 +655,18 @@
         state.inDir = await window.showDirectoryPicker({ mode: 'read' });
         state.previewedFiles.clear();
         state.syncedFiles.clear();
+        state.inFlightFiles.clear();
         state.pendingFiles.clear();
         state.failedFiles.clear();
         document.getElementById('inPath').textContent = `Folder: ${state.inDir.name}`;
         document.getElementById('btnPickIn').classList.add('ready');
-        await startMonitoring();
+        await countIncomingFilesOnly();
+        if (state.isRunning) {
+          await startObserverIfSupported();
+          wakeLoop();
+        } else {
+          setActivity(`Folder PC dipilih: ${state.inDir.name}. Klik Jalankan Otomatis saat siap.`);
+        }
       } catch (_) {}
     };
 
@@ -634,10 +720,10 @@
         document.getElementById('outPath').textContent = `Drive: ${state.outDir.name}`;
         document.getElementById('btnPickOut').classList.add('ready');
         updateStatusUI();
-        if (state.inDir) {
-          await startMonitoring();
+        if (state.isRunning) {
+          wakeLoop();
         } else {
-          setActivity(`Folder Google Drive siap: ${state.outDir.name}. Pilih Folder PC.`);
+          setActivity(`Folder Google Drive siap: ${state.outDir.name}. Klik Jalankan Otomatis untuk mulai.`);
         }
       } catch (_) {}
     };

@@ -1,6 +1,8 @@
 # LUMEYRA CINEMA — Auto Frame & Google Drive
 
-Aplikasi web lokal untuk memantau folder foto dari PC (kamera tethering), menggabungkan foto secara otomatis dengan frame PNG tanpa tambahan teks/logo, lalu menyimpannya ke folder yang tersinkron dengan Google Drive.
+Aplikasi web lokal untuk memantau folder foto dari PC (kamera tethering), menggabungkan banyak foto sekaligus secara cepat dan otomatis dengan frame PNG tanpa tambahan teks/logo, lalu menyimpannya ke folder yang tersinkron dengan Google Drive.
+
+Dibuat oleh [elegandeveloper.xyz](https://elegandeveloper.xyz).
 
 ## Cara Menjalankan
 
