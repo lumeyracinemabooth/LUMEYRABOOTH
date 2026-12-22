@@ -1,13 +1,13 @@
 :root {
-  --bg: #FAF8F5;
+  --bg: #FFFFFF;
   --surface: #FFFFFF;
-  --surface-soft: #F4F0E9;
-  --ink: #1E1C1A;
-  --muted: #766F66;
-  --line: #E7E1D6;
+  --surface-soft: #F6F6F7;
+  --ink: #18181B;
+  --muted: #71717A;
+  --line: #E4E4E7;
   --gold: #B8934A;
   --gold-dark: #8E6E2E;
-  --gold-soft: #F3EAD6;
+  --gold-soft: #FBF7EE;
   --ok: #2E6F4E;
   --ok-bg: #EBF5EF;
   --warn: #9A5B13;
@@ -137,7 +137,7 @@ html, body {
   min-width: 0;
   overflow: hidden;
   text-align: left;
-  background: var(--bg);
+  background: #FFFFFF;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 12px 14px;
@@ -148,7 +148,7 @@ html, body {
 
 .card-btn:hover {
   border-color: var(--gold);
-  background: var(--surface);
+  background: #FAFAFA;
 }
 
 .card-btn .title {
@@ -172,7 +172,39 @@ html, body {
 
 .card-btn.ready {
   border-color: var(--gold);
-  background: #FCF9F2;
+  background: #FFFEFA;
+}
+
+.brand-cam-pill {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #FFFFFF;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+}
+
+.brand-cam-pill.active {
+  border-color: var(--gold);
+  color: var(--gold-dark);
+  background: var(--gold-soft);
+  animation: camBadgePulse 1.6s ease-in-out infinite;
+}
+
+@keyframes camBadgePulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(184, 147, 74, 0.25);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 6px rgba(184, 147, 74, 0);
+  }
 }
 
 .drive-progress-box {
@@ -368,7 +400,7 @@ html, body {
 
 .canvas-area {
   flex: 1;
-  background: var(--surface);
+  background: #FFFFFF;
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 22px;
@@ -377,6 +409,138 @@ html, body {
   align-items: center;
   justify-content: center;
   min-height: 380px;
+  position: relative;
+}
+
+.stage-idle-anim {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 16px;
+}
+
+.stage-idle-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.stage-idle-sub {
+  font-size: 13px;
+  color: var(--muted);
+  max-width: 380px;
+  line-height: 1.45;
+}
+
+.cam-anim-badge {
+  display: flex;
+  justify-content: center;
+  margin-top: -4px;
+}
+
+.anim-photographer {
+  transform-origin: 140px 140px;
+  animation: photographerFloat 3.4s ease-in-out infinite;
+}
+
+.anim-cam-body {
+  transform-origin: center;
+  animation: camSnapTilt 3.4s ease-in-out infinite;
+}
+
+.anim-lens-spin {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: lensRotate 9s linear infinite;
+}
+
+.anim-focus-brackets {
+  transform-origin: 140px 100px;
+  animation: focusBreathe 2.6s ease-in-out infinite;
+}
+
+.anim-flash-burst {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: flashPop 3.4s ease-in-out infinite;
+}
+
+.anim-flash-burst-sm {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: flashPop 3.4s ease-in-out 0.25s infinite;
+}
+
+.anim-shutter-dot {
+  animation: shutterBlink 1.7s ease-in-out infinite;
+}
+
+@keyframes photographerFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes camSnapTilt {
+  0%, 72%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  80% {
+    transform: translateY(-2px) scale(1.03);
+  }
+  88% {
+    transform: translateY(0) scale(0.99);
+  }
+}
+
+@keyframes lensRotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes focusBreathe {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes flashPop {
+  0%, 74%, 100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1.15) rotate(18deg);
+  }
+  90% {
+    opacity: 0;
+    transform: scale(0.5) rotate(35deg);
+  }
+}
+
+@keyframes shutterBlink {
+  0%, 100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 #previewCanvas {
@@ -489,7 +653,7 @@ html, body {
 .license-gate {
   position: fixed;
   inset: 0;
-  background: rgba(250, 248, 245, 0.96);
+  background: rgba(255, 255, 255, 0.98);
   backdrop-filter: blur(6px);
   display: none;
   align-items: center;
@@ -646,6 +810,18 @@ html, body {
   gap: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
+}
+
+.modal-admin-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.modal-admin-logo svg {
+  height: 44px;
+  width: auto;
+  display: block;
 }
 
 .modal-admin-head h2 {

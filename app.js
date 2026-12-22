@@ -1,28 +1,30 @@
 (function () {
   'use strict';
 
-  const DEFAULT_LOGO_SVG = `
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 220" width="520" height="220">
-      <defs>
-        <linearGradient id="lumGold" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#D4B26A"/>
-          <stop offset="45%" stop-color="#B08A3E"/>
-          <stop offset="100%" stop-color="#8A6929"/>
-        </linearGradient>
-      </defs>
-      <path d="M210 96 C235 88, 260 56, 255 30 C252 14, 232 16, 224 38 L206 118 C196 142, 178 140, 172 126 C166 112, 184 102, 202 108 C222 115, 254 134, 276 130 C288 128, 298 119, 304 112"
-            fill="none" stroke="url(#lumGold)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <g transform="translate(274, 72)">
-        <circle cx="0" cy="0" r="29" fill="none" stroke="url(#lumGold)" stroke-width="3.2"/>
-        <circle cx="0" cy="0" r="24" fill="none" stroke="url(#lumGold)" stroke-width="1"/>
-        <path d="M0 -24 L11 -6 M21 -12 L6 4 M21 12 L1 12 M0 24 L-11 6 M-21 12 L-6 -4 M-21 -12 L-1 -12"
-              stroke="url(#lumGold)" stroke-width="2.2" stroke-linecap="round"/>
-        <circle cx="0" cy="0" r="9.5" fill="#FFFFFF"/>
-      </g>
-      <text x="260" y="190" text-anchor="middle" fill="url(#lumGold)"
-            font-family="Cinzel, Georgia, serif" font-size="40" font-weight="500" letter-spacing="4">LUMEYRA CINEMA</text>
-    </svg>
-  `;
+  function makeLogoSvg(gradId) {
+    return `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 220" width="520" height="220">
+        <defs>
+          <linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#D4B26A"/>
+            <stop offset="45%" stop-color="#B08A3E"/>
+            <stop offset="100%" stop-color="#8A6929"/>
+          </linearGradient>
+        </defs>
+        <path d="M210 96 C235 88, 260 56, 255 30 C252 14, 232 16, 224 38 L206 118 C196 142, 178 140, 172 126 C166 112, 184 102, 202 108 C222 115, 254 134, 276 130 C288 128, 298 119, 304 112"
+              fill="none" stroke="url(#${gradId})" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <g transform="translate(274, 72)">
+          <circle cx="0" cy="0" r="29" fill="none" stroke="url(#${gradId})" stroke-width="3.2"/>
+          <circle cx="0" cy="0" r="24" fill="none" stroke="url(#${gradId})" stroke-width="1"/>
+          <path d="M0 -24 L11 -6 M21 -12 L6 4 M21 12 L1 12 M0 24 L-11 6 M-21 12 L-6 -4 M-21 -12 L-1 -12"
+                stroke="url(#${gradId})" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="0" cy="0" r="9.5" fill="#FFFFFF"/>
+        </g>
+        <text x="260" y="190" text-anchor="middle" fill="url(#${gradId})"
+              font-family="Cinzel, Georgia, serif" font-size="40" font-weight="500" letter-spacing="4">LUMEYRA CINEMA</text>
+      </svg>
+    `;
+  }
 
   const DEVICE_ID_KEY = 'lumeyra_device_id_v1';
   const ACTIVE_CODE_KEY = 'lumeyra_active_code_v1';
@@ -497,23 +499,47 @@
     el.classList.toggle('error', isError);
   }
 
+  function updateStageIdleVisibility() {
+    const idleEl = document.getElementById('stageIdleAnim');
+    const canvasEl = document.getElementById('previewCanvas');
+    const hasVisual = Boolean(state.currentPhotoImg || state.customFrameImg);
+    if (idleEl) idleEl.style.display = hasVisual ? 'none' : 'flex';
+    if (canvasEl) canvasEl.style.display = hasVisual ? 'block' : 'none';
+
+    const titleEl = document.getElementById('stageIdleTitle');
+    const subEl = document.getElementById('stageIdleSub');
+    if (titleEl && subEl) {
+      if (state.isRunning) {
+        titleEl.textContent = 'Kamera Aktif — Menunggu Foto';
+        subEl.textContent = 'Setiap foto baru yang masuk ke folder PC akan otomatis diproses di sini.';
+      } else {
+        titleEl.textContent = 'Siap Memotret';
+        subEl.textContent = 'Pilih Folder PC, Upload Frame, dan Folder Google Drive untuk mulai.';
+      }
+    }
+  }
+
   function updateStatusUI() {
     const btn = document.getElementById('btnToggleAuto');
     const pill = document.getElementById('statusPill');
     const st = document.getElementById('statusText');
+    const camPill = document.getElementById('brandCamPill');
 
     if (state.isRunning) {
       btn.classList.add('running');
       btn.textContent = 'Berhenti';
       pill.classList.add('live');
+      if (camPill) camPill.classList.add('active');
       st.textContent = state.outDir ? 'Aktif -> Drive' : 'Preview Aktif';
     } else {
       btn.classList.remove('running');
       btn.textContent = 'Jalankan Otomatis';
       pill.classList.remove('live');
+      if (camPill) camPill.classList.remove('active');
       st.textContent = 'Siaga';
     }
     updateDriveProgressUI();
+    updateStageIdleVisibility();
   }
 
   function getImageDimensions(img) {
@@ -667,10 +693,7 @@
     const c = targetCanvas.getContext('2d');
     c.clearRect(0, 0, w, h);
 
-    const g = c.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, '#EFEAE2');
-    g.addColorStop(1, '#DED5C7');
-    c.fillStyle = g;
+    c.fillStyle = '#FFFFFF';
     c.fillRect(0, 0, w, h);
 
     if (photoImg) {
@@ -684,6 +707,7 @@
 
   function renderPreview() {
     renderToCanvas(canvas, state.currentPhotoImg);
+    updateStageIdleVisibility();
   }
 
   function setCurrentPhoto(newImg) {
@@ -1368,6 +1392,18 @@
         state.inFlightFiles.clear();
         state.pendingFiles.clear();
         state.failedFiles.clear();
+        state.processed = 0;
+        document.getElementById('processedCount').textContent = '0 diproses';
+        for (const h of state.history) {
+          if (h.origUrl) URL.revokeObjectURL(h.origUrl);
+        }
+        state.history = [];
+        state.currentPhotoId = null;
+        state.currentPhotoName = 'HASIL_FRAME.jpg';
+        setCurrentPhoto(null);
+        document.getElementById('thumbsContainer').innerHTML =
+          '<div class="empty-strip">Belum ada foto yang diproses. Pilih folder PC, upload frame, dan pilih folder Google Drive untuk langsung berjalan otomatis.</div>';
+        document.getElementById('stripInfo').textContent = 'Menunggu foto pertama';
         document.getElementById('inPath').textContent = `Folder: ${state.inDir.name}`;
         document.getElementById('btnPickIn').classList.add('ready');
         await countIncomingFilesOnly();
@@ -1441,6 +1477,7 @@
         document.getElementById('outStatusBadge').textContent = 'Siap';
         document.getElementById('outPath').textContent = `Drive: ${state.outDir.name}`;
         document.getElementById('btnPickOut').classList.add('ready');
+        state.history.forEach((h) => updateThumbStatus(h.label));
         updateStatusUI();
         updateDriveProgressUI(`Folder Drive siap: ${state.outDir.name}`);
         if (state.isRunning) {
@@ -1460,9 +1497,20 @@
     };
 
     document.getElementById('btnDownloadPreview').onclick = () => {
+      if (!state.currentPhotoImg && !state.customFrameImg) {
+        alert('Belum ada foto atau frame untuk diunduh.');
+        return;
+      }
+      const outName = state.currentPhotoName || 'HASIL_FRAME.jpg';
+      const lower = outName.toLowerCase();
+      const mime = lower.endsWith('.png')
+        ? 'image/png'
+        : lower.endsWith('.webp')
+          ? 'image/webp'
+          : 'image/jpeg';
       const a = document.createElement('a');
-      a.download = state.currentPhotoName || 'HASIL_FRAME.jpg';
-      a.href = canvas.toDataURL('image/jpeg', 0.92);
+      a.download = outName;
+      a.href = mime === 'image/png' ? canvas.toDataURL(mime) : canvas.toDataURL(mime, 0.92);
       a.click();
     };
 
@@ -1476,8 +1524,10 @@
 
   // Init
   state.deviceId = getOrCreateDeviceId();
-  document.getElementById('brandLogoContainer').innerHTML = DEFAULT_LOGO_SVG;
-  document.getElementById('gateLogoContainer').innerHTML = DEFAULT_LOGO_SVG;
+  document.getElementById('brandLogoContainer').innerHTML = makeLogoSvg('lumGoldBrand');
+  document.getElementById('gateLogoContainer').innerHTML = makeLogoSvg('lumGoldGate');
+  const adminModalLogoEl = document.getElementById('adminModalLogo');
+  if (adminModalLogoEl) adminModalLogoEl.innerHTML = makeLogoSvg('lumGoldAdminModal');
   if (!window.showDirectoryPicker || !window.isSecureContext) {
     document.getElementById('contextBanner').classList.add('show');
   }

@@ -25,14 +25,31 @@
   `;
 
   const ADMIN_TOKEN_KEY = 'lumeyra_admin_token_v1';
+  const ADMIN_LOCAL_CODES_KEY = 'lumeyra_admin_local_codes_v1';
 
   const state = {
     token: '',
+    mode: 'file',
     selectedDays: 1,
     filter: 'all',
     licenses: [],
     serverNow: Date.now(),
   };
+
+  function getLocalCodes() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(ADMIN_LOCAL_CODES_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveLocalCodes(arr) {
+    try {
+      localStorage.setItem(ADMIN_LOCAL_CODES_KEY, JSON.stringify(arr));
+    } catch (_) {}
+  }
 
   const STATUS_LABELS = {
     unused: 'Belum Dipakai',
@@ -86,12 +103,20 @@
 
   async function fetchLicenses() {
     const data = await apiAdmin('/api/admin/licenses');
-    state.licenses = data.licenses || [];
+    state.mode = data.mode || 'file';
+    state.licenses = state.mode === 'stateless' ? getLocalCodes() : data.licenses || [];
     state.serverNow = data.serverNow || Date.now();
     renderTable();
   }
 
   async function runAction(code, action) {
+    if (state.mode === 'stateless') {
+      if (action === 'delete') {
+        saveLocalCodes(getLocalCodes().filter((i) => i.code !== code));
+      }
+      await fetchLicenses();
+      return;
+    }
     await apiAdmin('/api/admin/licenses/action', {
       method: 'POST',
       body: JSON.stringify({ code, action }),
@@ -271,6 +296,9 @@
           }),
         });
         const codes = data.created.map((c) => c.code).join(', ');
+        if (data.mode === 'stateless') {
+          saveLocalCodes([...data.created, ...getLocalCodes()]);
+        }
         resEl.textContent = `Berhasil dibuat (${state.selectedDays} Hari): ${codes}`;
         document.getElementById('codeNoteInput').value = '';
         await fetchLicenses();

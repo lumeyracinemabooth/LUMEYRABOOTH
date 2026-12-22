@@ -15,6 +15,21 @@
   <div class="license-gate open" id="licenseGate">
     <div class="license-card">
       <div class="license-logo" id="gateLogoContainer"></div>
+      <div class="cam-anim-badge" aria-hidden="true">
+        <svg viewBox="0 0 120 76" width="110" height="70" fill="none">
+          <g class="anim-cam-body">
+            <rect x="26" y="22" width="68" height="42" rx="9" fill="#FFFFFF" stroke="#18181B" stroke-width="2.4"/>
+            <path d="M44 22 L50 13 H70 L76 22" fill="#FFFFFF" stroke="#18181B" stroke-width="2.4" stroke-linejoin="round"/>
+            <circle cx="82" cy="30" r="2.8" fill="#B8934A" class="anim-shutter-dot"/>
+            <circle cx="60" cy="43" r="14" fill="#FAFAFA" stroke="#18181B" stroke-width="2.4"/>
+            <circle cx="60" cy="43" r="9" stroke="#B8934A" stroke-width="1.8" stroke-dasharray="5 3" class="anim-lens-spin"/>
+            <circle cx="60" cy="43" r="4" fill="#18181B"/>
+          </g>
+          <g class="anim-flash-burst" transform="translate(86, 14)">
+            <path d="M0 -8 L2 -2 L8 0 L2 2 L0 8 L-2 2 L-8 0 L-2 -2 Z" fill="#B8934A"/>
+          </g>
+        </svg>
+      </div>
       <div class="license-title">LOGIN</div>
 
       <form id="licenseForm" class="license-form">
@@ -49,6 +64,12 @@
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-logo-wrap" id="brandLogoContainer"></div>
+        <div class="brand-cam-pill" id="brandCamPill" title="Kamera Studio">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+            <circle cx="12" cy="13" r="4"/>
+          </svg>
+        </div>
       </div>
 
       <div class="context-banner" id="contextBanner">
@@ -143,12 +164,61 @@
           </span>
           <button class="btn-link gold" id="btnOpenAdminModal" type="button" style="display:none;">Kelola Kode Akses</button>
           <button class="btn-link" id="btnSwitchCode" type="button" style="display:none;">Keluar</button>
-          <button class="btn-link" id="btnDownloadPreview" type="button">Unduh Hasil (.JPG)</button>
+          <button class="btn-link" id="btnDownloadPreview" type="button">Unduh Hasil</button>
         </div>
       </div>
 
       <div class="canvas-area">
-        <canvas id="previewCanvas" width="1200" height="800"></canvas>
+        <div class="stage-idle-anim" id="stageIdleAnim">
+          <svg class="photographer-svg" viewBox="0 0 280 200" width="260" height="186" fill="none" aria-hidden="true">
+            <!-- Viewfinder focus brackets -->
+            <g class="anim-focus-brackets" stroke="#D4B26A" stroke-width="2" stroke-linecap="round">
+              <path d="M28 42 V24 H46"/>
+              <path d="M234 24 H252 V42"/>
+              <path d="M28 158 V176 H46"/>
+              <path d="M234 176 H252 V158"/>
+            </g>
+
+            <!-- Studio backdrop soft circle -->
+            <circle cx="140" cy="108" r="64" fill="#FAFAFA" stroke="#EFEFEF" stroke-width="1.5"/>
+
+            <!-- Person / Photographer taking a photo -->
+            <g class="anim-photographer">
+              <!-- Shoulders & Torso -->
+              <path d="M88 172 C90 138, 112 126, 140 126 C168 126, 190 138, 192 172" fill="#FFFFFF" stroke="#18181B" stroke-width="2.5" stroke-linecap="round"/>
+              <!-- Head -->
+              <circle cx="140" cy="76" r="21" fill="#FFFFFF" stroke="#18181B" stroke-width="2.5"/>
+              <!-- Hair / Studio cap accent -->
+              <path d="M121 72 C123 56, 157 55, 160 72 C152 65, 130 65, 121 72 Z" fill="#18181B"/>
+              <!-- Hands holding camera -->
+              <path d="M98 148 C100 128, 108 116, 118 114" stroke="#18181B" stroke-width="2.5" stroke-linecap="round"/>
+              <path d="M182 148 C180 128, 172 116, 162 114" stroke="#18181B" stroke-width="2.5" stroke-linecap="round"/>
+
+              <!-- DSLR Camera held up -->
+              <g class="anim-cam-body">
+                <rect x="110" y="92" width="60" height="36" rx="7" fill="#FFFFFF" stroke="#18181B" stroke-width="2.5"/>
+                <path d="M126 92 L131 84 H149 L154 92" fill="#FFFFFF" stroke="#18181B" stroke-width="2.5" stroke-linejoin="round"/>
+                <!-- Shutter button -->
+                <rect x="116" y="88" width="7" height="4" rx="1.5" fill="#B8934A"/>
+                <!-- Camera lens -->
+                <circle cx="140" cy="110" r="13" fill="#FFFFFF" stroke="#18181B" stroke-width="2.5"/>
+                <circle cx="140" cy="110" r="8.5" stroke="#B8934A" stroke-width="1.8" stroke-dasharray="4 3" class="anim-lens-spin"/>
+                <circle cx="140" cy="110" r="3.5" fill="#18181B"/>
+              </g>
+            </g>
+
+            <!-- Animated camera flash sparkle -->
+            <g class="anim-flash-burst" transform="translate(174, 78)">
+              <path d="M0 -11 L2.8 -2.8 L11 0 L2.8 2.8 L0 11 L-2.8 2.8 L-11 0 L-2.8 -2.8 Z" fill="#B8934A"/>
+            </g>
+            <g class="anim-flash-burst-sm" transform="translate(106, 74)">
+              <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" fill="#D4B26A"/>
+            </g>
+          </svg>
+          <div class="stage-idle-title" id="stageIdleTitle">Siap Memotret</div>
+          <div class="stage-idle-sub" id="stageIdleSub">Pilih Folder PC, Upload Frame, dan Folder Google Drive untuk mulai.</div>
+        </div>
+        <canvas id="previewCanvas" width="1200" height="800" style="display:none;"></canvas>
       </div>
 
       <div class="filmstrip">
@@ -167,9 +237,12 @@
   <div class="modal-backdrop" id="adminModal">
     <div class="modal-admin">
       <div class="modal-admin-head">
-        <div>
-          <h2>Kelola Kode Aktivasi (1–7 Hari)</h2>
-          <p>Buat dan atur kode akses penyewa aplikasi</p>
+        <div class="modal-admin-brand">
+          <div class="modal-admin-logo" id="adminModalLogo"></div>
+          <div>
+            <h2>Kelola Kode Aktivasi (1–7 Hari)</h2>
+            <p>Buat dan atur kode akses penyewa aplikasi</p>
+          </div>
         </div>
         <button class="btn-link" id="btnCloseAdminModal" type="button">Tutup</button>
       </div>

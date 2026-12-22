@@ -19,3 +19,4 @@ module.exports = async (req, res) => {
     sendJson(res, 500, { ok: false, error: err.message || 'Kesalahan server.' });
   }
 };
+
