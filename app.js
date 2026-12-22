@@ -24,11 +24,23 @@
     </svg>
   `;
 
+  const DEVICE_ID_KEY = 'lumeyra_device_id_v1';
+  const ACTIVE_CODE_KEY = 'lumeyra_active_code_v1';
+  const ADMIN_SESSION_KEY = 'lumeyra_admin_session_v1';
+
   const POLL_MS = 60;
   const OBSERVER_SWEEP_MS = 200;
   const PENDING_RETRY_MS = 25;
   const WORKER_CONCURRENCY = 4;
   const MAX_HISTORY = 24;
+  const LICENSE_CHECK_INTERVAL_MS = 20000;
+
+  const STATUS_LABELS = {
+    unused: 'Belum Dipakai',
+    active: 'Aktif',
+    expired: 'Habis',
+    revoked: 'Diblokir',
+  };
 
   const state = {
     inDir: null,
@@ -52,12 +64,367 @@
     history: [],
     processed: 0,
     seqCounter: 0,
+    deviceId: '',
+    role: '', // 'admin' | 'renter' | ''
+    adminToken: '',
+    adminSelectedDays: 1,
+    adminFilter: 'all',
+    adminLicenses: [],
+    adminServerOffsetMs: 0,
+    adminModalTimer: null,
+    license: null, // { code, days, expiresAt, serverOffsetMs }
+    countdownTimer: null,
+    statusPollTimer: null,
   };
 
   const canvas = document.getElementById('previewCanvas');
   const exportCanvasPool = Array.from({ length: WORKER_CONCURRENCY }, () =>
     document.createElement('canvas')
   );
+
+  function getOrCreateDeviceId() {
+    try {
+      let id = localStorage.getItem(DEVICE_ID_KEY);
+      if (!id) {
+        id =
+          typeof crypto !== 'undefined' && crypto.randomUUID
+            ? crypto.randomUUID()
+            : 'DEV_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        localStorage.setItem(DEVICE_ID_KEY, id);
+      }
+      return id;
+    } catch (_) {
+      return 'DEV_TEMP';
+    }
+  }
+
+  function getServerNow() {
+    const offset = state.license ? state.license.serverOffsetMs : 0;
+    return Date.now() + offset;
+  }
+
+  function getRemainingMs() {
+    if (!state.license || !state.license.expiresAt) return 0;
+    return Math.max(0, state.license.expiresAt - getServerNow());
+  }
+
+  function formatDuration(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const days = Math.floor(totalSec / 86400);
+    const hours = Math.floor((totalSec % 86400) / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    if (days > 0) {
+      return `${days}h ${hours}j ${mins}m`;
+    }
+    return `${hours}j ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}d`;
+  }
+
+  function hasValidAccess() {
+    if (state.role === 'admin' && state.adminToken) return true;
+    return Boolean(state.role === 'renter' && state.license && getRemainingMs() > 0);
+  }
+
+  function showLicenseGate(message = '') {
+    stopMonitoring();
+    state.role = '';
+    state.adminToken = '';
+    state.license = null;
+    if (state.countdownTimer) {
+      clearInterval(state.countdownTimer);
+      state.countdownTimer = null;
+    }
+    if (state.statusPollTimer) {
+      clearInterval(state.statusPollTimer);
+      state.statusPollTimer = null;
+    }
+    if (state.adminModalTimer) {
+      clearInterval(state.adminModalTimer);
+      state.adminModalTimer = null;
+    }
+    document.getElementById('adminModal').classList.remove('open');
+    document.getElementById('btnOpenAdminModal').style.display = 'none';
+    document.getElementById('rentalPill').style.display = 'none';
+    document.getElementById('btnSwitchCode').style.display = 'none';
+    document.getElementById('licenseError').textContent = message;
+    document.getElementById('licenseGate').classList.add('open');
+  }
+
+  function startLicenseTimers() {
+    if (state.countdownTimer) clearInterval(state.countdownTimer);
+    if (state.statusPollTimer) clearInterval(state.statusPollTimer);
+
+    const updateCountdownText = () => {
+      if (!state.license) return;
+      const rem = getRemainingMs();
+      if (rem <= 0) {
+        try {
+          localStorage.removeItem(ACTIVE_CODE_KEY);
+        } catch (_) {}
+        showLicenseGate('Masa aktif telah berakhir. Masukkan kode baru untuk melanjutkan.');
+        return;
+      }
+      document.getElementById('rentalCountdown').textContent =
+        `Aktif ${state.license.days} Hari • ${formatDuration(rem)}`;
+    };
+
+    updateCountdownText();
+    state.countdownTimer = setInterval(updateCountdownText, 1000);
+
+    state.statusPollTimer = setInterval(async () => {
+      if (!state.license) return;
+      try {
+        const res = await fetch('/api/license/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: state.license.code, deviceId: state.deviceId }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.active) {
+          try {
+            localStorage.removeItem(ACTIVE_CODE_KEY);
+          } catch (_) {}
+          showLicenseGate(data.error || 'Masa aktif telah berakhir atau dinonaktifkan.');
+          return;
+        }
+        state.license.expiresAt = data.expiresAt;
+        state.license.serverOffsetMs = data.serverNow - Date.now();
+      } catch (_) {
+        // Temporary network hiccup; local countdown continues using synced offset
+      }
+    }, LICENSE_CHECK_INTERVAL_MS);
+  }
+
+  function enterAdminMode(adminToken) {
+    state.role = 'admin';
+    state.adminToken = adminToken;
+    state.license = null;
+    try {
+      sessionStorage.setItem(ADMIN_SESSION_KEY, adminToken);
+      localStorage.removeItem(ACTIVE_CODE_KEY);
+    } catch (_) {}
+
+    document.getElementById('licenseGate').classList.remove('open');
+    document.getElementById('rentalPill').style.display = 'inline-flex';
+    document.getElementById('rentalCountdown').textContent = 'Admin';
+    document.getElementById('btnOpenAdminModal').style.display = 'inline-block';
+    document.getElementById('btnSwitchCode').style.display = 'inline-block';
+  }
+
+  async function apiAdmin(url, options = {}) {
+    if (state.role !== 'admin' || !state.adminToken) {
+      throw new Error('Akses khusus admin.');
+    }
+    const headers = Object.assign(
+      { 'Content-Type': 'application/json', 'X-Admin-Token': state.adminToken },
+      options.headers || {}
+    );
+    const res = await fetch(url, { ...options, headers });
+    const data = await res.json();
+    if (res.status === 401) {
+      try {
+        sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      } catch (_) {}
+      showLicenseGate('Sesi admin berakhir. Silakan login kembali.');
+      throw new Error('Unauthorized');
+    }
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || 'Permintaan gagal.');
+    }
+    return data;
+  }
+
+  async function fetchAdminLicenses() {
+    const data = await apiAdmin('/api/admin/licenses');
+    state.adminLicenses = data.licenses || [];
+    state.adminServerOffsetMs = (data.serverNow || Date.now()) - Date.now();
+    renderAdminTable();
+  }
+
+  async function runAdminAction(code, action) {
+    await apiAdmin('/api/admin/licenses/action', {
+      method: 'POST',
+      body: JSON.stringify({ code, action }),
+    });
+    await fetchAdminLicenses();
+  }
+
+  function copyAdminText(text, btnEl, labelAfter = 'Tersalin!') {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        const prev = btnEl.textContent;
+        btnEl.textContent = labelAfter;
+        setTimeout(() => {
+          btnEl.textContent = prev;
+        }, 1300);
+      })
+      .catch(() => {});
+  }
+
+  function renderAdminTable() {
+    const tbody = document.getElementById('adminLicensesBody');
+    const filtered =
+      state.adminFilter === 'all'
+        ? state.adminLicenses
+        : state.adminLicenses.filter((l) => l.status === state.adminFilter);
+
+    document.getElementById('adminTotalCount').textContent = String(state.adminLicenses.length);
+
+    if (filtered.length === 0) {
+      tbody.innerHTML =
+        '<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:18px;">Belum ada kode aktivasi.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = '';
+    const serverNow = Date.now() + state.adminServerOffsetMs;
+    for (const lic of filtered) {
+      const tr = document.createElement('tr');
+      let timeText = `${lic.days * 24} jam sejak login pertama`;
+      if (lic.status === 'active' && lic.expiresAt) {
+        const rem = Math.max(0, lic.expiresAt - serverNow);
+        const startStr = lic.activatedAt
+          ? new Date(lic.activatedAt).toLocaleString('id-ID', {
+              day: '2-digit',
+              month: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : '-';
+        const endStr = new Date(lic.expiresAt).toLocaleString('id-ID', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        timeText = `<strong>Sisa <span class="admin-rem" data-exp="${lic.expiresAt}">${formatDuration(rem)}</span></strong><br><span style="font-size:11px;">Mulai: ${startStr} • Habis: ${endStr}</span>`;
+      } else if (lic.status === 'expired' && lic.expiresAt) {
+        timeText = `Habis ${new Date(lic.expiresAt).toLocaleString('id-ID')}`;
+      }
+
+      tr.innerHTML = `
+        <td><span class="code-chip">${lic.code}</span></td>
+        <td><strong>${lic.days} Hari</strong></td>
+        <td>${lic.note ? lic.note.replace(/</g, '&lt;') : '<span style="color:var(--muted);">-</span>'}</td>
+        <td><span class="badge ${lic.status}">${STATUS_LABELS[lic.status] || lic.status}</span></td>
+        <td style="font-size:12px; color:var(--muted);">${timeText}</td>
+        <td><div class="actions-cell"></div></td>
+      `;
+
+      const actions = tr.querySelector('.actions-cell');
+
+      const btnCopy = document.createElement('button');
+      btnCopy.className = 'btn-link';
+      btnCopy.type = 'button';
+      btnCopy.textContent = 'Salin';
+      btnCopy.onclick = () => copyAdminText(lic.code, btnCopy);
+      actions.appendChild(btnCopy);
+
+      const btnWA = document.createElement('button');
+      btnWA.className = 'btn-link';
+      btnWA.type = 'button';
+      btnWA.textContent = 'Format WA';
+      btnWA.onclick = () => {
+        const msg =
+          `Halo, berikut akses aplikasi LUMEYRA CINEMA (${lic.days} Hari / ${lic.days * 24} Jam):\n` +
+          `Link: ${window.location.origin}\n` +
+          `Kode Akses: ${lic.code}\n` +
+          `(Masa aktif mulai dihitung saat kode pertama kali dipakai login)`;
+        copyAdminText(msg, btnWA, 'Disalin!');
+      };
+      actions.appendChild(btnWA);
+
+      if (lic.deviceId && lic.status === 'active') {
+        const btnReset = document.createElement('button');
+        btnReset.className = 'btn-link';
+        btnReset.type = 'button';
+        btnReset.textContent = 'Reset PC';
+        btnReset.onclick = () => runAdminAction(lic.code, 'reset-device');
+        actions.appendChild(btnReset);
+      }
+
+      if (lic.status === 'active' || lic.status === 'unused') {
+        const btnRevoke = document.createElement('button');
+        btnRevoke.className = 'btn-link';
+        btnRevoke.type = 'button';
+        btnRevoke.textContent = 'Blokir';
+        btnRevoke.onclick = () => runAdminAction(lic.code, 'revoke');
+        actions.appendChild(btnRevoke);
+      } else if (lic.status === 'revoked') {
+        const btnReactivate = document.createElement('button');
+        btnReactivate.className = 'btn-link';
+        btnReactivate.type = 'button';
+        btnReactivate.textContent = 'Aktifkan';
+        btnReactivate.onclick = () => runAdminAction(lic.code, 'reactivate');
+        actions.appendChild(btnReactivate);
+      }
+
+      const btnDel = document.createElement('button');
+      btnDel.className = 'btn-link';
+      btnDel.type = 'button';
+      btnDel.textContent = 'Hapus';
+      btnDel.onclick = () => runAdminAction(lic.code, 'delete');
+      actions.appendChild(btnDel);
+
+      tbody.appendChild(tr);
+    }
+  }
+
+  async function activateRentalCode(rawCode, isSilentRestore = false) {
+    const clean = String(rawCode || '').trim();
+    if (!clean) return false;
+    const errEl = document.getElementById('licenseError');
+    if (!isSilentRestore) errEl.textContent = '';
+
+    try {
+      const res = await fetch('/api/license/activate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: clean, deviceId: state.deviceId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        if (isSilentRestore) {
+          try {
+            localStorage.removeItem(ACTIVE_CODE_KEY);
+          } catch (_) {}
+        }
+        showLicenseGate(isSilentRestore ? '' : data.error || 'Kode akses tidak valid.');
+        return false;
+      }
+
+      if (data.role === 'admin') {
+        enterAdminMode(data.adminToken);
+        return true;
+      }
+
+      state.role = 'renter';
+      state.adminToken = '';
+      state.license = {
+        code: data.code,
+        days: data.days,
+        expiresAt: data.expiresAt,
+        serverOffsetMs: data.serverNow - Date.now(),
+      };
+      try {
+        localStorage.setItem(ACTIVE_CODE_KEY, data.code);
+        sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      } catch (_) {}
+
+      document.getElementById('licenseGate').classList.remove('open');
+      document.getElementById('btnOpenAdminModal').style.display = 'none';
+      document.getElementById('rentalPill').style.display = 'inline-flex';
+      document.getElementById('btnSwitchCode').style.display = 'inline-block';
+      startLicenseTimers();
+      return true;
+    } catch (_) {
+      if (!isSilentRestore) {
+        errEl.textContent = 'Gagal terhubung ke server login.';
+      }
+      return false;
+    }
+  }
 
   function setActivity(msg, isError = false) {
     const el = document.getElementById('activityMsg');
@@ -606,6 +973,10 @@
   }
 
   async function startMonitoring() {
+    if (!hasValidAccess()) {
+      showLicenseGate('Masukkan kode akses terlebih dahulu.');
+      return;
+    }
     if (!state.inDir) {
       alert('Pilih dulu Folder dari PC (Langkah 1).');
       return;
@@ -646,9 +1017,116 @@
   }
 
   function bindEvents() {
+    const EYE_OPEN_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
+    const EYE_OFF_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-3.16 4.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+
+    document.getElementById('btnToggleCodeVis').onclick = () => {
+      const input = document.getElementById('licenseCodeInput');
+      const btn = document.getElementById('btnToggleCodeVis');
+      if (input.type === 'password') {
+        input.type = 'text';
+        btn.innerHTML = EYE_OFF_SVG;
+        btn.setAttribute('aria-label', 'Sembunyikan kode');
+      } else {
+        input.type = 'password';
+        btn.innerHTML = EYE_OPEN_SVG;
+        btn.setAttribute('aria-label', 'Tampilkan kode');
+      }
+    };
+
+    document.getElementById('licenseForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('licenseCodeInput');
+      const btn = document.getElementById('btnActivateLicense');
+      btn.disabled = true;
+      btn.textContent = 'Memeriksa...';
+      await activateRentalCode(input.value, false);
+      btn.disabled = false;
+      btn.textContent = 'Login';
+    };
+
+    document.getElementById('btnSwitchCode').onclick = () => {
+      try {
+        localStorage.removeItem(ACTIVE_CODE_KEY);
+        sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      } catch (_) {}
+      document.getElementById('licenseCodeInput').value = '';
+      showLicenseGate('');
+    };
+
+    document.getElementById('btnOpenAdminModal').onclick = async () => {
+      if (state.role !== 'admin') return;
+      document.getElementById('adminGenResult').textContent = '';
+      document.getElementById('adminModal').classList.add('open');
+      if (state.adminModalTimer) clearInterval(state.adminModalTimer);
+      state.adminModalTimer = setInterval(() => {
+        const nowSrv = Date.now() + state.adminServerOffsetMs;
+        document.querySelectorAll('#adminLicensesBody .admin-rem').forEach((el) => {
+          const exp = Number(el.dataset.exp || 0);
+          el.textContent = formatDuration(Math.max(0, exp - nowSrv));
+        });
+      }, 1000);
+      try {
+        await fetchAdminLicenses();
+      } catch (_) {}
+    };
+
+    document.getElementById('btnCloseAdminModal').onclick = () => {
+      if (state.adminModalTimer) {
+        clearInterval(state.adminModalTimer);
+        state.adminModalTimer = null;
+      }
+      document.getElementById('adminModal').classList.remove('open');
+    };
+
+    document.querySelectorAll('#adminDurationGrid [data-days]').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('#adminDurationGrid [data-days]').forEach((b) =>
+          b.classList.remove('active')
+        );
+        btn.classList.add('active');
+        state.adminSelectedDays = Number(btn.dataset.days);
+      };
+    });
+
+    document.querySelectorAll('#adminFilterTabs [data-filter]').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('#adminFilterTabs [data-filter]').forEach((b) =>
+          b.classList.remove('active')
+        );
+        btn.classList.add('active');
+        state.adminFilter = btn.dataset.filter;
+        renderAdminTable();
+      };
+    });
+
+    document.getElementById('btnAdminGenerate').onclick = async () => {
+      if (state.role !== 'admin') return;
+      const count = Number(document.getElementById('adminCodeCount').value) || 1;
+      const note = document.getElementById('adminCodeNote').value.trim();
+      const resEl = document.getElementById('adminGenResult');
+      resEl.textContent = '';
+      try {
+        const data = await apiAdmin('/api/admin/licenses', {
+          method: 'POST',
+          body: JSON.stringify({
+            days: state.adminSelectedDays,
+            count,
+            note,
+          }),
+        });
+        const codes = data.created.map((c) => c.code).join(', ');
+        resEl.textContent = `Kode berhasil dibuat (${state.adminSelectedDays} Hari): ${codes}`;
+        document.getElementById('adminCodeNote').value = '';
+        await fetchAdminLicenses();
+      } catch (err) {
+        alert(err.message);
+      }
+    };
+
     document.getElementById('btnPickIn').onclick = async () => {
       if (!window.showDirectoryPicker) {
-        alert('Gunakan Chrome atau Edge melalui http://localhost:4173.');
+        alert('Gunakan Chrome atau Edge melalui http://localhost:4173 atau HTTPS.');
         return;
       }
       try {
@@ -710,7 +1188,7 @@
 
     document.getElementById('btnPickOut').onclick = async () => {
       if (!window.showDirectoryPicker) {
-        alert('Gunakan Chrome atau Edge melalui http://localhost:4173.');
+        alert('Gunakan Chrome atau Edge melalui http://localhost:4173 atau HTTPS.');
         return;
       }
       try {
@@ -745,11 +1223,27 @@
   }
 
   // Init
+  state.deviceId = getOrCreateDeviceId();
   document.getElementById('brandLogoContainer').innerHTML = DEFAULT_LOGO_SVG;
+  document.getElementById('gateLogoContainer').innerHTML = DEFAULT_LOGO_SVG;
   if (!window.showDirectoryPicker || !window.isSecureContext) {
     document.getElementById('contextBanner').classList.add('show');
   }
   updateStatusUI();
   bindEvents();
   renderPreview();
+
+  let savedAdminToken = '';
+  let savedCode = '';
+  try {
+    savedAdminToken = sessionStorage.getItem(ADMIN_SESSION_KEY) || '';
+    savedCode = localStorage.getItem(ACTIVE_CODE_KEY) || '';
+  } catch (_) {}
+
+  if (savedAdminToken) {
+    enterAdminMode(savedAdminToken);
+    fetchAdminLicenses().catch(() => {});
+  } else if (savedCode) {
+    activateRentalCode(savedCode, true);
+  }
 })();

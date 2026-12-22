@@ -412,3 +412,341 @@ html, body {
     border-bottom: 1px solid var(--line);
   }
 }
+
+/* Gerbang Kode Sewa */
+.license-gate {
+  position: fixed;
+  inset: 0;
+  background: rgba(250, 248, 245, 0.96);
+  backdrop-filter: blur(6px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 100;
+}
+
+.license-gate.open {
+  display: flex;
+}
+
+.license-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 28px 26px;
+  box-shadow: 0 22px 48px rgba(30, 28, 26, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: center;
+}
+
+.license-logo {
+  display: flex;
+  justify-content: center;
+}
+
+.license-logo svg {
+  height: 56px;
+  width: auto;
+}
+
+.license-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.license-sub {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.license-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.text-input {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Ubuntu', sans-serif;
+  font-size: 13.5px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.text-input:focus {
+  border-color: var(--gold);
+  background: var(--surface);
+}
+
+.input-eye-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-eye-wrap .license-input {
+  padding-left: 42px;
+  padding-right: 42px;
+}
+
+.btn-eye {
+  position: absolute;
+  right: 8px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.btn-eye:hover {
+  color: var(--gold-dark);
+  background: var(--gold-soft);
+}
+
+.license-input {
+  text-align: center;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-size: 14.5px;
+}
+
+.btn-link.gold {
+  border-color: var(--gold);
+  color: var(--gold-dark);
+  background: var(--gold-soft);
+  font-weight: 600;
+}
+
+/* Modal Admin (Hanya untuk Admin) */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(30, 28, 26, 0.5);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 90;
+}
+
+.modal-backdrop.open {
+  display: flex;
+}
+
+.modal-admin {
+  width: 100%;
+  max-width: 900px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.modal-admin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.modal-admin-head h2 {
+  font-size: 17px;
+  color: var(--ink);
+}
+
+.modal-admin-head p {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.admin-section {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.duration-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.seg {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: 'Ubuntu', sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 7px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.seg.active {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold-dark);
+  font-weight: 700;
+}
+
+.gen-row {
+  display: grid;
+  grid-template-columns: 90px 1fr auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-label {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.filter-tabs {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  background: var(--surface);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.admin-table th,
+.admin-table td {
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.admin-table th {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.code-chip {
+  font-family: monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 3px 7px;
+  border-radius: 5px;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.badge.unused { background: var(--gold-soft); color: var(--gold-dark); }
+.badge.active { background: var(--ok-bg); color: var(--ok); }
+.badge.expired { background: var(--surface-soft); color: var(--muted); }
+.badge.revoked { background: #FCEEEE; color: var(--err); }
+
+.actions-cell {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .duration-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .gen-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.license-error {
+  font-size: 12.5px;
+  color: var(--err);
+  min-height: 16px;
+}
+
+.license-foot {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.license-foot a {
+  color: var(--gold-dark);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.license-foot a:hover {
+  text-decoration: underline;
+}
+
+.rental-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  color: var(--gold-dark);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}

@@ -1,8 +1,8 @@
 # LUMEYRA CINEMA — Auto Frame & Google Drive
 
-Aplikasi web lokal untuk memantau folder foto dari PC (kamera tethering), menggabungkan banyak foto sekaligus secara cepat dan otomatis dengan frame PNG tanpa tambahan teks/logo, lalu menyimpannya ke folder yang tersinkron dengan Google Drive.
+Aplikasi web lokal untuk memantau folder foto dari PC (kamera tethering), menggabungkan banyak foto sekaligus secara cepat dan otomatis dengan frame PNG tanpa tambahan teks/logo, lalu menyimpannya ke folder yang tersinkron dengan Google Drive — dilengkapi sistem **Login Terpadu** untuk **Admin** dan **Penyewa (1–7 Hari)**.
 
-Dibuat oleh [elegandeveloper.xyz](https://elegandeveloper.xyz).
+[© 2026 PT Ultimate Film Creative. All Rights Reserved.](https://www.ultimatefilmcreative.online/)
 
 ## Cara Menjalankan
 
@@ -11,8 +11,6 @@ Dibuat oleh [elegandeveloper.xyz](https://elegandeveloper.xyz).
    ```bash
    node server.js
    ```
-3. Buka **Google Chrome** atau **Microsoft Edge** ke `http://localhost:4173`.
-4. Pilih:
-   - **Folder dari PC** (folder foto masuk)
-   - **Upload Frame** (file frame PNG/JPG/WebP)
-   - **Folder Google Drive** (folder lokal yang sudah terhubung dengan Google Drive for Desktop)
+3. Buka `http://localhost:4173` di **Google Chrome** atau **Microsoft Edge**:
+   - **Login Admin:** gunakan kode admin (`Operator@ultimate6661.com`, bisa diubah lewat `ADMIN_PASSWORD`) untuk memakai seluruh fitur aplikasi sekaligus membuka tombol **Kelola Kode Sewa** (buat kode 1–7 hari).
+   - **Login Penyewa:** masukkan kode sewa (misal `LUM-1D-...`) untuk menggunakan aplikasi sesuai durasi sewa tanpa akses pembuatan kode.

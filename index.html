@@ -11,6 +11,39 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- GERBANG LOGIN -->
+  <div class="license-gate open" id="licenseGate">
+    <div class="license-card">
+      <div class="license-logo" id="gateLogoContainer"></div>
+      <div class="license-title">LOGIN</div>
+
+      <form id="licenseForm" class="license-form">
+        <div class="input-eye-wrap">
+          <input
+            class="text-input license-input"
+            id="licenseCodeInput"
+            type="password"
+            autocomplete="off"
+            placeholder="Masukkan kode akses"
+            required
+          />
+          <button class="btn-eye" id="btnToggleCodeVis" type="button" title="Tampilkan / Sembunyikan" aria-label="Tampilkan kode">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+        </div>
+        <div class="license-error" id="licenseError"></div>
+        <button class="primary-btn" id="btnActivateLicense" type="submit">Login</button>
+      </form>
+
+      <div class="license-foot">
+        <span><a href="https://www.ultimatefilmcreative.online/" target="_blank" rel="noopener">&copy; 2026 PT Ultimate Film Creative. All Rights Reserved.</a></span>
+      </div>
+    </div>
+  </div>
+
   <div class="app">
     <!-- SIDEBAR KIRI -->
     <aside class="sidebar">
@@ -19,7 +52,7 @@
       </div>
 
       <div class="context-banner" id="contextBanner">
-        Buka aplikasi melalui <strong>http://localhost:4173</strong> di Google Chrome atau Microsoft Edge agar akses folder PC &amp; Google Drive berjalan otomatis.
+        Buka aplikasi melalui <strong>http://localhost:4173</strong> atau <strong>HTTPS</strong> di Google Chrome / Microsoft Edge agar akses folder PC &amp; Google Drive berjalan otomatis.
       </div>
 
       <!-- 1. Folder dari PC -->
@@ -82,7 +115,7 @@
           <span id="processedCount">0 diproses</span>
         </div>
         <div class="activity-msg" id="activityMsg">Pilih folder PC, upload frame, dan pilih folder Google Drive.</div>
-        <div class="credit-line">Dibuat oleh <a href="https://elegandeveloper.xyz" target="_blank" rel="noopener">elegandeveloper.xyz</a></div>
+        <div class="credit-line"><a href="https://www.ultimatefilmcreative.online/" target="_blank" rel="noopener">&copy; 2026 PT Ultimate Film Creative. All Rights Reserved.</a></div>
       </div>
     </aside>
 
@@ -94,6 +127,11 @@
           <div class="stage-sub">Foto baru dari folder PC langsung terdeteksi, digabung dengan frame, dan otomatis tersimpan ke folder Google Drive.</div>
         </div>
         <div class="stage-actions">
+          <span class="rental-pill" id="rentalPill" style="display:none;">
+            <span id="rentalCountdown">Aktif</span>
+          </span>
+          <button class="btn-link gold" id="btnOpenAdminModal" type="button" style="display:none;">Kelola Kode Akses</button>
+          <button class="btn-link" id="btnSwitchCode" type="button" style="display:none;">Keluar</button>
           <button class="btn-link" id="btnDownloadPreview" type="button">Unduh Hasil (.JPG)</button>
         </div>
       </div>
@@ -112,6 +150,72 @@
         </div>
       </div>
     </main>
+  </div>
+
+  <!-- MODAL KELOLA KODE AKSES (HANYA TAMPIL UNTUK ADMIN) -->
+  <div class="modal-backdrop" id="adminModal">
+    <div class="modal-admin">
+      <div class="modal-admin-head">
+        <div>
+          <h2>Kelola Kode Aktivasi (1–7 Hari)</h2>
+          <p>Buat dan atur kode akses penyewa aplikasi</p>
+        </div>
+        <button class="btn-link" id="btnCloseAdminModal" type="button">Tutup</button>
+      </div>
+
+      <div class="admin-section">
+        <div class="duration-grid" id="adminDurationGrid">
+          <button class="seg active" data-days="1" type="button">1 Hari</button>
+          <button class="seg" data-days="2" type="button">2 Hari</button>
+          <button class="seg" data-days="3" type="button">3 Hari</button>
+          <button class="seg" data-days="4" type="button">4 Hari</button>
+          <button class="seg" data-days="5" type="button">5 Hari</button>
+          <button class="seg" data-days="6" type="button">6 Hari</button>
+          <button class="seg" data-days="7" type="button">7 Hari</button>
+        </div>
+
+        <div class="gen-row">
+          <div class="field-group">
+            <label class="field-label" for="adminCodeCount">Jumlah</label>
+            <input class="text-input" id="adminCodeCount" type="number" min="1" max="20" value="1" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="adminCodeNote">Catatan Penyewa / Acara</label>
+            <input class="text-input" id="adminCodeNote" type="text" maxlength="80" placeholder="Contoh: Wedding Raka" />
+          </div>
+          <button class="primary-btn" id="btnAdminGenerate" type="button" style="width:auto; padding:10px 18px;">+ Buat Kode</button>
+        </div>
+        <div id="adminGenResult" style="font-size:12.5px; color:var(--ok); font-weight:500;"></div>
+      </div>
+
+      <div class="admin-section">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <strong style="font-size:13.5px;">Daftar Kode (<span id="adminTotalCount">0</span>)</strong>
+          <div class="filter-tabs" id="adminFilterTabs">
+            <button class="seg active" data-filter="all" type="button">Semua</button>
+            <button class="seg" data-filter="unused" type="button">Belum Dipakai</button>
+            <button class="seg" data-filter="active" type="button">Aktif</button>
+            <button class="seg" data-filter="expired" type="button">Habis</button>
+            <button class="seg" data-filter="revoked" type="button">Diblokir</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Kode</th>
+                <th>Durasi</th>
+                <th>Catatan</th>
+                <th>Status</th>
+                <th>Sisa / Berakhir</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="adminLicensesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="app.js"></script>
