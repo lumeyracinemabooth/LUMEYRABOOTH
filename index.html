@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LUMEYRA CINEMA — Auto Frame & Google Drive</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231E1C1A'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%23D4B26A' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23D4B26A'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Ubuntu:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- SIDEBAR KIRI -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo-wrap" id="brandLogoContainer"></div>
+      </div>
+
+      <div class="context-banner" id="contextBanner">
+        Buka aplikasi melalui <strong>http://localhost:4173</strong> di Google Chrome atau Microsoft Edge agar akses folder PC &amp; Google Drive berjalan otomatis.
+      </div>
+
+      <!-- 1. Folder dari PC -->
+      <div class="step">
+        <div class="step-head">
+          <span><span class="num">1</span>Folder dari PC</span>
+          <span id="inCount">0 file</span>
+        </div>
+        <button class="card-btn" id="btnPickIn" type="button">
+          <div class="title">
+            <span>Pilih Folder Foto (PC)</span>
+            <span style="color:var(--gold-dark);">Pilih &rarr;</span>
+          </div>
+          <div class="sub" id="inPath">Belum dipilih</div>
+        </button>
+      </div>
+
+      <!-- 2. Upload Frame -->
+      <div class="step">
+        <div class="step-head">
+          <span><span class="num">2</span>Upload Frame</span>
+          <span id="frameLabel">Belum ada</span>
+        </div>
+        <div style="display:flex; gap:6px; align-items:stretch; min-width:0;">
+          <button class="card-btn" id="btnUploadFrame" type="button" style="flex:1;">
+            <div class="title">
+              <span>Unggah Frame (PNG)</span>
+              <span style="color:var(--gold-dark);">+ PNG</span>
+            </div>
+            <div class="sub" id="frameSub">Pilih file frame dari PC</div>
+          </button>
+          <button class="btn-link" id="btnClearFrame" type="button" style="display:none;">Hapus</button>
+        </div>
+        <input type="file" id="frameFileInput" accept="image/png,image/jpeg,image/webp" hidden />
+      </div>
+
+      <!-- 3. Folder yang Sudah Terhubung ke Google Drive -->
+      <div class="step">
+        <div class="step-head">
+          <span><span class="num">3</span>Folder Google Drive</span>
+          <span id="outStatusBadge">Belum dipilih</span>
+        </div>
+        <button class="card-btn" id="btnPickOut" type="button">
+          <div class="title">
+            <span>Pilih Folder Google Drive</span>
+            <span style="color:var(--gold-dark);">Pilih &rarr;</span>
+          </div>
+          <div class="sub" id="outPath">Pilih folder PC yang sudah terhubung ke Google Drive</div>
+        </button>
+      </div>
+
+      <!-- Jalankan -->
+      <div style="display:flex; flex-direction:column; gap:8px; margin-top:4px;">
+        <button class="primary-btn" id="btnToggleAuto" type="button">Jalankan Otomatis</button>
+      </div>
+
+      <div class="sidebar-foot">
+        <div class="foot-row">
+          <span class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">Siaga</span></span>
+          <span id="processedCount">0 diproses</span>
+        </div>
+        <div class="activity-msg" id="activityMsg">Pilih folder PC, upload frame, dan pilih folder Google Drive.</div>
+      </div>
+    </aside>
+
+    <!-- PANGGUNG KANAN -->
+    <main class="stage">
+      <div class="stage-head">
+        <div>
+          <div class="stage-title">Preview Hasil Frame</div>
+          <div class="stage-sub">Foto baru dari folder PC langsung terdeteksi, digabung dengan frame, dan otomatis tersimpan ke folder Google Drive.</div>
+        </div>
+        <div class="stage-actions">
+          <button class="btn-link" id="btnDownloadPreview" type="button">Unduh Hasil (.JPG)</button>
+        </div>
+      </div>
+
+      <div class="canvas-area">
+        <canvas id="previewCanvas" width="1200" height="800"></canvas>
+      </div>
+
+      <div class="filmstrip">
+        <div class="filmstrip-head">
+          <span>Riwayat Foto Masuk</span>
+          <span id="stripInfo">Menunggu foto pertama</span>
+        </div>
+        <div class="thumbs" id="thumbsContainer">
+          <div class="empty-strip">Belum ada foto yang diproses. Pilih folder PC, upload frame, dan pilih folder Google Drive untuk langsung berjalan otomatis.</div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
